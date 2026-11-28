@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtp_instance.h"
 #include "paradoks/paradoks_config.h"
 #include "paradoks/paradoks_debug.h"
+#include "paradoks/paradoks_dllog.h"
 #include "paradoks/paradoks_update.h"
 #include "core/file_utilities.h"
 #include "lang/lang_keys.h"
@@ -106,10 +107,7 @@ constexpr auto kMaxFileSize = 8 * 1024 * 1024;
 		list << u"Proxy yoqilgan: eskirgan yoki ishlamaydigan proxy ulanishni buzishi mumkin"_q;
 	}
 	if (kind.contains(u"ulanish"_q)) {
-		list << u"Provayder Telegram IP manzillarini sekinlatgan yoki bloklagan bo'lishi mumkin (boshqa tarmoq bilan sinab ko'ring)"_q;
-		list << u"VPN yoqilgan bo'lsa, u yo'lni buzishi mumkin"_q;
-		list << u"Telegram serverlarida vaqtincha nosozlik bo'lishi mumkin"_q;
-		list << u"Juda ko'p parallel yuklash: server vaqtincha cheklagan bo'lishi mumkin"_q;
+		list << Paradoks::DlLog::Verdict();
 	}
 	if (details.contains(u"0xC0000005"_q)) {
 		list << u"Dasturdagi xato: noto'g'ri xotiraga murojaat (kod xatosi)"_q;
@@ -149,7 +147,7 @@ constexpr auto kMaxFileSize = 8 * 1024 * 1024;
 		+ u"\n"_q;
 	result += u"Tarmoq: "_q + (proxy ? u"proxy yoqilgan"_q : u"proxy yo'q"_q)
 		+ u"\n"_q;
-	result += u"\nTaxminiy sabablar:\n"_q + Causes(kind, details, proxy);
+	result += u"\nO'lchangan holat:\n"_q + Causes(kind, details, proxy);
 	return result;
 }
 
