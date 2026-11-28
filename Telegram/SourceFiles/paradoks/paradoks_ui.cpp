@@ -1220,6 +1220,24 @@ void SettingsBox(
 			}
 		});
 	});
+	const auto betaTitle = [] {
+		return u"Beta versiyalarini sinash: "_q
+			+ (Update::BetaChannel() ? u"yoqilgan"_q : u"o'chiq"_q);
+	};
+	const auto betaLabel = std::make_shared<rpl::variable<QString>>(
+		betaTitle());
+	const auto betaButton = AddRow(
+		box,
+		betaLabel->value(),
+		&st::menuIconDownload);
+	betaButton->setClickedCallback([=] {
+		Update::SetBetaChannel(!Update::BetaChannel());
+		*betaLabel = betaTitle();
+		controller->showToast(Update::BetaChannel()
+			? u"Beta yoqildi: sinov build'lari tekshirilmoqda"_q
+			: u"Beta o'chirildi: faqat barqaror versiyalar"_q);
+		Update::Check(nullptr);
+	});
 	AddSection(container, u"Umumiy"_q);
 	AddToggle(box, Flag::ShowId, u"ID ni ko'rsatish"_q);
 	AddToggle(

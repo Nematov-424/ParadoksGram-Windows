@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - dev
+      - diagnostics
     paths:
       - 'Telegram/**'
       - '.github/workflows/paradoks-win.yml'
@@ -519,19 +520,29 @@ jobs:
           if [ -f ParadoksGram-Symbols.7z ]; then SYMS=ParadoksGram-Symbols.7z; fi
           VER=$(tr -d '[:space:]' < "$SRC/VERSION")
           if [ -f "$SRC/changelog/$VER.md" ]; then cp "$SRC/changelog/$VER.md" release-notes.md; else printf "Kichik yaxshilanishlar va xatolar tuzatildi." > release-notes.md; fi
-          gh release create "build-${{ github.run_number }}" "${files[@]}" $SYMS \
+          # Builds of the dev branch are stable ("build-N", fixed tag "latest"). Any other branch
+          # (diagnostics) is a beta: "beta-N", fixed tag "beta". The in-app updater only sees
+          # "beta-N" when the user turned on the beta channel in the settings.
+          if [ "$GITHUB_REF_NAME" = "dev" ]; then
+            PREFIX=build; FIXED=latest; SUFFIX=""
+          else
+            PREFIX=beta; FIXED=beta; SUFFIX=" beta"
+          fi
+          gh release create "$PREFIX-${{ github.run_number }}" "${files[@]}" $SYMS \
             --repo "$GITHUB_REPOSITORY" \
-            --title "ParadoksGram Windows $VER (build ${{ github.run_number }})" \
+            --target "$GITHUB_SHA" \
+            --title "ParadoksGram Windows $VER$SUFFIX (build ${{ github.run_number }})" \
             --notes-file release-notes.md \
             --prerelease
 
           # Fixed tag: always points at the newest build, so one URL never changes.
-          gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create latest --repo "$GITHUB_REPOSITORY" \
-              --title "ParadoksGram Windows (latest)" \
+          gh release view "$FIXED" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$FIXED" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "ParadoksGram Windows ($FIXED)" \
               --notes "Newest build" --prerelease
-          gh release upload latest "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit latest --repo "$GITHUB_REPOSITORY" \
+          gh release upload "$FIXED" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$FIXED" --repo "$GITHUB_REPOSITORY" \
             --notes "Build ${{ github.run_number }}, commit ${GITHUB_SHA::7}"
 
       - name: Notify Telegram.
@@ -556,7 +567,9 @@ jobs:
             exit 0
           fi
 
-          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/build-$GITHUB_RUN_NUMBER"
+          tagp=build
+          if [ "$GITHUB_REF_NAME" != "dev" ]; then tagp=beta; fi
+          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tagp-$GITHUB_RUN_NUMBER"
           caption=$(printf 'ParadoksGram Windows #%s: success\nCommit %s\n%s' "$GITHUB_RUN_NUMBER" "${GITHUB_SHA::7}" "$release_url")
           size=$(stat -c %s "$zip" 2>/dev/null || echo 0)
           # Bot API uploads are capped at 50 MB, so bigger builds go as a link.
