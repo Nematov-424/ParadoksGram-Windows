@@ -14,6 +14,10 @@ on:
       sha:
         description: 'Commit that was built'
         required: true
+      branch:
+        description: 'Branch that was built (diagnostics is released as a beta)'
+        required: false
+        default: 'dev'
       dry_run:
         description: 'Package only: no release, no Telegram message'
         type: boolean
@@ -32,6 +36,7 @@ jobs:
       SHA: ${{ inputs.sha }}
       RUN_NUMBER: ${{ inputs.run_number }}
       BUILD_RUN_ID: ${{ inputs.run_id }}
+      BRANCH: ${{ inputs.branch }}
     concurrency:
       group: paradoks-win-package
       cancel-in-progress: false
@@ -119,19 +124,29 @@ jobs:
           if [ -f ParadoksGram-Symbols.7z ]; then SYMS=ParadoksGram-Symbols.7z; fi
           VER=$(tr -d '[:space:]' < "$SRC/VERSION")
           if [ -f "$SRC/changelog/$VER.md" ]; then cp "$SRC/changelog/$VER.md" release-notes.md; else printf "Kichik yaxshilanishlar va xatolar tuzatildi." > release-notes.md; fi
-          gh release create "build-${{ inputs.run_number }}" "${files[@]}" $SYMS \
+          # The diagnostics branch is a beta: tag "beta-N", fixed tag "beta". The in-app updater only
+          # looks at "beta-N" when the user turned on the beta channel in the settings. Every other
+          # branch is released as before ("build-N" and "latest").
+          if [ "$BRANCH" = "diagnostics" ]; then
+            PREFIX=beta; FIXED=beta; SUFFIX=" beta"
+          else
+            PREFIX=build; FIXED=latest; SUFFIX=""
+          fi
+          gh release create "$PREFIX-${{ inputs.run_number }}" "${files[@]}" $SYMS \
             --repo "$GITHUB_REPOSITORY" \
-            --title "ParadoksGram Windows $VER (build ${{ inputs.run_number }})" \
+            --target "$SHA" \
+            --title "ParadoksGram Windows $VER$SUFFIX (build ${{ inputs.run_number }})" \
             --notes-file release-notes.md \
             --prerelease
 
           # Fixed tag: always points at the newest build, so one URL never changes.
-          gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create latest --repo "$GITHUB_REPOSITORY" \
-              --title "ParadoksGram Windows (latest)" \
+          gh release view "$FIXED" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$FIXED" --repo "$GITHUB_REPOSITORY" \
+              --target "$SHA" \
+              --title "ParadoksGram Windows ($FIXED)" \
               --notes "Newest build" --prerelease
-          gh release upload latest "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit latest --repo "$GITHUB_REPOSITORY" \
+          gh release upload "$FIXED" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$FIXED" --repo "$GITHUB_REPOSITORY" \
             --notes "Build ${{ inputs.run_number }}, commit ${SHA::7}"
 
       - name: Notify Telegram.
@@ -156,7 +171,9 @@ jobs:
             exit 0
           fi
 
-          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/build-$RUN_NUMBER"
+          tagp=build
+          if [ "$BRANCH" = "diagnostics" ]; then tagp=beta; fi
+          release_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tagp-$RUN_NUMBER"
           caption=$(printf 'ParadoksGram Windows #%s: success\nCommit %s\n%s' "$RUN_NUMBER" "${SHA::7}" "$release_url")
           size=$(stat -c %s "$zip" 2>/dev/null || echo 0)
           # Bot API uploads are capped at 50 MB, so bigger builds go as a link.
