@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
 #include <QtCore/QFile>
+#include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
 #include <QtGui/QImage>
 #include <QtGui/QMouseEvent>
@@ -241,7 +242,23 @@ void UpdateShortcuts(int variant) {
 
 #else // Q_OS_WIN
 
+// Linux has no shortcut files to retarget; the equivalent persistent icon
+// is the one installed to the icon theme and referenced by Icon= in
+// paradoksgram.desktop (shown in the app menu/taskbar/dock even while the
+// app isn't running). Overwrite it with the chosen variant and refresh
+// the icon cache so the app menu picks it up without a logout.
 void UpdateShortcuts(int variant) {
+	const auto home = QDir::homePath();
+	const auto dir = home + u"/.local/share/icons/hicolor/256x256/apps"_q;
+	QDir().mkpath(dir);
+	const auto image = QImage(ResourcePath(variant, false));
+	if (image.isNull()) {
+		return;
+	}
+	image.save(dir + u"/paradoksgram.png"_q, "PNG");
+	QProcess::execute(
+		u"gtk-update-icon-cache"_q,
+		{ u"-q"_q, home + u"/.local/share/icons/hicolor"_q });
 }
 
 #endif // Q_OS_WIN
