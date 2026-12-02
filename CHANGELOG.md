@@ -8,6 +8,9 @@ Versiya formati Telegram kabi: `MAJOR.MINOR.PATCH`, qavs ichida build raqami (ma
 
 Versiya raqami `VERSION` faylida turadi. Har versiya uchun foydalanuvchiga ko'rinadigan matn `changelog/<versiya>.md` fayliga yoziladi: CI shuni reliz matniga qo'yadi. Commit xabari reliz matniga tushmaydi.
 
+## 1.47.0 (30-noyabr)
+Linux uchun ham avtomatik yangilanish
+
 ## 1.46.1 (30-noyabr)
 Linux: boshqa Telegram oynasi ochilib qolish xatosi tuzatildi
 
