@@ -299,6 +299,45 @@ bool LaunchApplyScript(
 }
 
 #ifndef Q_OS_WIN
+// Mirrors install.sh: the icon and .desktop file can change between
+// releases too (new branding, new MIME types, ...), so a self-update
+// should refresh them the same way a fresh install would, not just swap
+// the binary. Best-effort: a failure here never fails the update itself,
+// the binary is already replaced by the time this runs.
+void RefreshLinuxIntegration(const QString &out, const QString &target) {
+	const auto home = QDir::homePath();
+	const auto iconsDir = home
+		+ u"/.local/share/icons/hicolor/256x256/apps"_q;
+	const auto appsDir = home + u"/.local/share/applications"_q;
+	QDir().mkpath(iconsDir);
+	QDir().mkpath(appsDir);
+
+	const auto icon = out + u"/paradoksgram.png"_q;
+	if (QFileInfo::exists(icon)) {
+		const auto dest = iconsDir + u"/paradoksgram.png"_q;
+		QFile::remove(dest);
+		QFile::copy(icon, dest);
+	}
+
+	const auto desktopSource = out + u"/paradoksgram.desktop"_q;
+	auto desktopFile = QFile(desktopSource);
+	if (desktopFile.open(QIODevice::ReadOnly)) {
+		auto contents = QString::fromUtf8(desktopFile.readAll());
+		desktopFile.close();
+		contents.replace(u"@EXEC@"_q, target);
+		const auto dest = appsDir + u"/paradoksgram.desktop"_q;
+		auto desktopOut = QFile(dest);
+		if (desktopOut.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			desktopOut.write(contents.toUtf8());
+		}
+	}
+
+	QProcess::execute(u"update-desktop-database"_q, { appsDir });
+	QProcess::execute(
+		u"gtk-update-icon-cache"_q,
+		{ u"-q"_q, home + u"/.local/share/icons/hicolor"_q });
+}
+
 void ApplyLinux(const std::shared_ptr<Job> &job) {
 	const auto source = job->dir + u"/out/Telegram"_q;
 	auto exe = QFile(source);
@@ -339,6 +378,7 @@ void ApplyLinux(const std::shared_ptr<Job> &job) {
 		job->fail(u"Eski faylni almashtirib bo'lmadi."_q);
 		return;
 	}
+	RefreshLinuxIntegration(job->dir + u"/out"_q, target);
 
 	if (!QProcess::startDetached(target, {})) {
 		// The file is already replaced either way; a manual relaunch will
@@ -913,12 +953,12 @@ void CheckOnStart() {
 		QDir(leftover).removeRecursively();
 	}
 	// The "new version" button at the bottom of the chats list reacts to
-	// the result; check shortly after start and then every few hours.
+	// the result; check shortly after start and then every hour.
 	QTimer::singleShot(15 * 1000, [] {
 		Check(nullptr);
 	});
 	const auto timer = new QTimer();
-	timer->setInterval(4 * 60 * 60 * 1000);
+	timer->setInterval(60 * 60 * 1000);
 	QObject::connect(timer, &QTimer::timeout, [] {
 		Check(nullptr);
 	});
