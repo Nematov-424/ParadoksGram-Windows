@@ -763,12 +763,17 @@ void start() {
 				+ cExeName();
 		}
 
+		// Was hardcoded to "org.telegram.desktop" (the official client's
+		// desktop-file-id), which made the window manager / notification
+		// daemon treat this app's windows as belonging to the official
+		// Telegram Desktop (wrong icon, wrong taskbar grouping) instead of
+		// to the "paradoksgram.desktop" file this app actually installs.
 		if (!Core::UpdaterDisabled()) {
-			return u"org.telegram.desktop._%1"_q.arg(
+			return u"paradoksgram._%1"_q.arg(
 				Core::Launcher::Instance().instanceHash().constData());
 		}
 
-		return u"org.telegram.desktop"_q;
+		return u"paradoksgram"_q;
 	}());
 
 	LOG(("App ID: %1").arg(QGuiApplication::desktopFileName()));
