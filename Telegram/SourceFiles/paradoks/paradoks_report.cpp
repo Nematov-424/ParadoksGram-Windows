@@ -477,15 +477,30 @@ void ConsentBox(not_null<Ui::GenericBox*> box, Fn<void(bool)> done) {
 	box->setCloseByEscape(false);
 	box->setCloseByOutsideClick(false);
 
-	box->addRow(object_ptr<Ui::FlatLabel>(
-		box,
-		u"Ushbu hisobga shu klientda kirilganda, shuningdek ilova "
-		"kutilmaganda yopilganda, quyidagilar dasturchiga avtomatik "
-		"yuboriladi: qurilma, vaqt va akkaunt ma'lumotlari (ID, ism, "
-		"username, telefon). Xabar matni va chat nomlari hech qachon "
-		"yuborilmaydi. Buni keyin Sozlamalar > Diagnostika bo'limida "
-		"istalgan vaqtda o'chirib qo'yish mumkin."_q,
-		st::boxLabel));
+	const auto addParagraph = [&](const QString &text) {
+		box->addRow(object_ptr<Ui::FlatLabel>(box, text, st::boxLabel));
+	};
+	addParagraph(
+		u"ParadoksGram'ni tez va barqaror qilish uchun xato va ulanish "
+		"muammolarini aniq ko'rishimiz kerak."_q);
+	addParagraph(
+		u"Nima yuboriladi: shu klientda yangi hisobga kirilganda, ilova "
+		"kutilmaganda yopilganda yoki ulanish/yuklashda muammo "
+		"chiqqanda dasturchiga qurilma, vaqt va akkaunt ma'lumotlari "
+		"(ID, ism, username, telefon) avtomatik yuboriladi. Yangi kirish "
+		"haqida dasturchiga xabar ham boradi."_q);
+	addParagraph(
+		u"Nima hech qachon yuborilmaydi: xabar matnlari va chat "
+		"nomlari."_q);
+	addParagraph(
+		u"Sizga foydasi: hisobotda muammoning aniq sababi ko'rinadi "
+		"(masalan, fayl nega sekin yuklangani), shuning uchun xatolar "
+		"taxmin bilan emas, aniq topilib, keyingi yangilanishlarda "
+		"tezroq tuzatiladi. Ruxsat bermasangiz, sizning qurilmangizdagi "
+		"muammolar bizga ko'rinmaydi va ularni tuzatish qiyinlashadi."_q);
+	addParagraph(
+		u"Buni istalgan vaqtda Sozlamalar > Diagnostika bo'limida "
+		"o'chirib qo'yishingiz mumkin."_q);
 
 	const auto checkbox = box->addRow(object_ptr<Ui::Checkbox>(
 		box,
