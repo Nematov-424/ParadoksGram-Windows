@@ -392,7 +392,18 @@ void ApplyLinux(const std::shared_ptr<Job> &job) {
 	}
 	RefreshLinuxIntegration(job->dir + u"/out"_q, target);
 
-	if (!QProcess::startDetached(target, {})) {
+	// The new copy must not start while this process still holds the
+	// single-instance socket: it would just hand focus to us and exit, and
+	// we are quitting, so the app would end up closed. A tiny shell waits
+	// for this pid to be gone (at most ~30 seconds), then starts the app.
+	if (!QProcess::startDetached(u"/bin/sh"_q, {
+		u"-c"_q,
+		u"i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; "
+			"do sleep 0.2; i=$((i+1)); done; exec \"$2\""_q,
+		u"paradoks-update"_q,
+		QString::number(QCoreApplication::applicationPid()),
+		target,
+	})) {
 		// The file is already replaced either way; a manual relaunch will
 		// pick up the new version.
 	}
