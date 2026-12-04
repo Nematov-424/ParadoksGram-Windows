@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "paradoks/paradoks_config.h"
+#include "paradoks/paradoks_icon.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -28,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 #include <QtCore/QtGlobal>
+#include <QtGui/QImage>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -76,6 +78,7 @@ constexpr auto kMinExeSize = 5 * 1024 * 1024;
 constexpr auto kParallelMinSize = qint64(2 * 1024 * 1024);
 constexpr auto kParallelParts = 6;
 constexpr auto kChunkTries = 5;
+constexpr auto kSilentTries = 3; // Per build and per session.
 
 struct Source {
 	QString url;
@@ -114,6 +117,7 @@ struct Job {
 	Source source;
 	bool cancelled = false;
 	bool finished = false;
+	bool silent = false; // No restart and no error box.
 	Fn<void(const QString &)> status;
 	Fn<void(const QString &)> fail;
 
@@ -144,6 +148,9 @@ struct State {
 	rpl::event_stream<QString> failed;
 	std::shared_ptr<Job> job;
 	bool started = false;
+	int installed = 0; // Installed silently, waiting for a restart.
+	int failedBuild = 0;
+	int failures = 0;
 };
 
 [[nodiscard]] State &Data() {
@@ -236,13 +243,30 @@ bool Parse(const QByteArray &data) {
 		}
 	}
 	auto &state = Data();
-	state.available = (best.build > CurrentBuild()) ? best : Info();
-	state.availableBuild = state.available.build;
+	const auto have = std::max(CurrentBuild(), state.installed);
+	state.available = (best.build > have) ? best : Info();
+	if (state.available.build > 0
+		&& state.progress.current() == kProgressRestart) {
+		state.progress = -1;
+	}
+	state.availableBuild = (state.available.build > 0)
+		? state.available.build
+		: state.installed;
+	if (state.available.build <= 0 && state.installed > 0) {
+		state.progress = kProgressRestart;
+	}
 	return true;
 }
 
 void SetProgress(int percent) {
 	Data().progress = percent;
+}
+
+// Remembered at start: once the binary is replaced under a running
+// process, the system no longer reports the original path reliably.
+[[nodiscard]] const QString &ExecutablePath() {
+	static const auto result = QCoreApplication::applicationFilePath();
+	return result;
 }
 
 [[nodiscard]] QString QuoteArg(const QString &text) {
@@ -312,9 +336,13 @@ void RefreshLinuxIntegration(const QString &out, const QString &target) {
 	QDir().mkpath(iconsDir);
 	QDir().mkpath(appsDir);
 
+	// Keep the icon the user picked; the packaged one is the default.
+	const auto variant = AppIcon::Current();
+	const auto dest = iconsDir + u"/paradoksgram.png"_q;
 	const auto icon = out + u"/paradoksgram.png"_q;
-	if (QFileInfo::exists(icon)) {
-		const auto dest = iconsDir + u"/paradoksgram.png"_q;
+	if (variant > 0) {
+		QImage(AppIcon::ResourcePath(variant, false)).save(dest, "PNG");
+	} else if (QFileInfo::exists(icon)) {
 		QFile::remove(dest);
 		QFile::copy(icon, dest);
 	}
@@ -333,9 +361,7 @@ void RefreshLinuxIntegration(const QString &out, const QString &target) {
 	}
 
 	QProcess::execute(u"update-desktop-database"_q, { appsDir });
-	QProcess::execute(
-		u"gtk-update-icon-cache"_q,
-		{ u"-q"_q, home + u"/.local/share/icons/hicolor"_q });
+	QProcess::execute(u"touch"_q, { home + u"/.local/share/icons/hicolor"_q });
 }
 
 void ApplyLinux(const std::shared_ptr<Job> &job) {
@@ -353,7 +379,7 @@ void ApplyLinux(const std::shared_ptr<Job> &job) {
 		return;
 	}
 
-	const auto target = QCoreApplication::applicationFilePath();
+	const auto target = ExecutablePath();
 	const auto staged = target + u".new"_q;
 	QFile::remove(staged);
 	if (!QFile::copy(source, staged)) {
@@ -379,6 +405,21 @@ void ApplyLinux(const std::shared_ptr<Job> &job) {
 		return;
 	}
 	RefreshLinuxIntegration(job->dir + u"/out"_q, target);
+
+	if (job->silent) {
+		job->finished = true;
+		auto &state = Data();
+		state.installed = job->info.build;
+		if (state.available.build <= state.installed) {
+			state.available = Info();
+			state.availableBuild = state.installed;
+			state.progress = kProgressRestart;
+		} else {
+			// An even newer build showed up while this one was installing.
+			state.progress = -1;
+		}
+		return;
+	}
 
 	if (!QProcess::startDetached(target, {})) {
 		// The file is already replaced either way; a manual relaunch will
@@ -880,7 +921,9 @@ rpl::producer<QString> Failures() {
 	return Data().failed.events();
 }
 
-void Start() {
+namespace {
+
+void StartJob(bool silent) {
 	auto &state = Data();
 	if (state.available.build <= 0) {
 		return;
@@ -889,6 +932,7 @@ void Start() {
 	}
 	const auto job = std::make_shared<Job>();
 	state.job = job;
+	job->silent = silent;
 	job->info = state.available;
 	job->status = [](const QString &) {
 		SetProgress(101);
@@ -897,6 +941,16 @@ void Start() {
 	job->fail = [=](const QString &text) {
 		raw->finished = true;
 		SetProgress(-1);
+		if (raw->silent) {
+			// The button stays, so the user can still update by hand.
+			auto &state = Data();
+			if (state.failedBuild != raw->info.build) {
+				state.failedBuild = raw->info.build;
+				state.failures = 0;
+			}
+			++state.failures;
+			return;
+		}
 		Data().failed.fire_copy(text
 			+ u"\nQo'lda yuklash: "_q
 			+ QString::fromLatin1(kManualUrl));
@@ -910,6 +964,47 @@ void Start() {
 	const auto useSevenZip = !job->info.sevenZip.url.isEmpty()
 		&& !SevenZipBroken();
 	Download(job, useSevenZip ? job->info.sevenZip : job->info.zip);
+}
+
+void MaybeInstallSilently() {
+	const auto &state = Data();
+	const auto build = state.available.build;
+	if (!AutoInstall()
+		|| build <= 0
+		|| (state.failedBuild == build && state.failures >= kSilentTries)) {
+		return;
+	}
+	StartJob(true);
+}
+
+} // namespace
+
+bool AutoInstallSupported() {
+#ifdef Q_OS_WIN
+	return false;
+#else // Q_OS_WIN
+	return CurrentBuild() > 0;
+#endif // Q_OS_WIN
+}
+
+bool AutoInstall() {
+	return AutoInstallSupported()
+		&& (IntSetting(u"auto_update"_q, 0) != 0);
+}
+
+void SetAutoInstall(bool value) {
+	SetIntSetting(u"auto_update"_q, value ? 1 : 0);
+	if (value) {
+		Check(nullptr);
+	}
+}
+
+int InstalledBuild() {
+	return Data().installed;
+}
+
+void Start() {
+	StartJob(false);
 }
 
 void Check(Fn<void(Result)> done) {
@@ -932,6 +1027,10 @@ void Check(Fn<void(Result)> done) {
 				? Result::Newer
 				: Result::Latest);
 		}
+		// After "done": a check the user asked for updates right away.
+		if (ok) {
+			MaybeInstallSilently();
+		}
 	});
 }
 
@@ -946,6 +1045,7 @@ void CheckOnStart() {
 		return;
 	}
 	state.started = true;
+	(void)ExecutablePath();
 	// Leftovers of an update that was installed successfully.
 	const auto leftover = UpdateDir();
 	const auto readyBuild = ReadyBuild(leftover);

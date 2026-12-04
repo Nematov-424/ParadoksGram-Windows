@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "paradoks/paradoks_update.h"
 #include "paradoks/paradoks_voice.h"
 #include "paradoks/paradoks_webdev.h"
+#include "core/application.h"
 #include "mainwindow.h"
 #include "window/window_session_controller.h"
 #include "base/unixtime.h"
@@ -1198,6 +1199,8 @@ void SettingsBox(
 		const auto available = Update::AvailableBuild();
 		return (available > 0)
 			? u"Yangi versiya bor. Yangilash"_q
+			: (Update::InstalledBuild() > 0)
+			? u"Yangi versiya tayyor. Qayta ochish"_q
 			: (Update::CurrentBuild() > 0)
 			? u"Yangilanishni tekshirish (hozir: %1)"_q.arg(
 				Update::CurrentVersion())
@@ -1209,6 +1212,9 @@ void SettingsBox(
 	update->setClickedCallback([=] {
 		if (Update::AvailableBuild() > 0) {
 			Update::ShowBox(controller);
+			return;
+		} else if (Update::InstalledBuild() > 0) {
+			Core::Restart();
 			return;
 		}
 		Update::Check([=](Update::Result result) {
@@ -1241,6 +1247,28 @@ void SettingsBox(
 			: u"Beta o'chirildi: faqat barqaror versiyalar"_q);
 		Update::Check(nullptr);
 	});
+	Update::ProgressValue(
+	) | rpl::on_next([=] {
+		*updateLabel = updateTitle();
+	}, update->lifetime());
+	if (Update::AutoInstallSupported()) {
+		const auto autoUpdate = AddRow(
+			box,
+			rpl::single(u"Avtomatik yangilanish"_q),
+			&st::menuIconDownload);
+		autoUpdate->toggleOn(
+			rpl::single(Update::AutoInstall())
+		)->toggledValue() | rpl::on_next([=](bool value) {
+			if (value != Update::AutoInstall()) {
+				Update::SetAutoInstall(value);
+			}
+		}, autoUpdate->lifetime());
+		AddText(
+			box,
+			u"Yangi versiya fonda yuklab o'rnatiladi, ilova yopilmaydi. "
+			"U keyingi ochilishda ishga tushadi yoki chatlar ro'yxati "
+			"pastidagi \"qayta oching\" tugmasini bosing."_q);
+	}
 	AddSection(container, u"Umumiy"_q);
 	AddToggle(box, Flag::ShowId, u"ID ni ko'rsatish"_q);
 	AddToggle(
