@@ -54,13 +54,18 @@ void WatchConnection(not_null<Main::Session*> session);
 // as crash reports; the caller does not need to check the flag itself.
 void NotifyNewLogin(not_null<Main::Session*> session);
 
-// A mandatory consent box shown once, right after a fresh sign-in/sign-up
-// succeeds and before the session is created. The person must tick the
-// checkbox and press "Davom etish" to proceed; any other way of closing
-// the box (Cancel, Escape, clicking outside) counts as a decline.
-// done(true) only after an explicit, checked agreement; done(false)
-// otherwise. On agree, turns Flag::ErrorReports on; it stays changeable
-// later from Settings > Diagnostika.
-void ConsentBox(not_null<Ui::GenericBox*> box, Fn<void(bool)> done);
+// The choice made with the checkbox at the bottom of the sign-in window.
+// It is ticked by default and never blocks signing in: the person can untick
+// it, and then no reports are sent. Applied when a sign-in succeeds.
+[[nodiscard]] bool LoginAgreed();
+void SetLoginAgreed(bool agreed);
+
+// Turns Flag::ErrorReports on or off according to the sign-in checkbox. It
+// stays changeable later from Settings > Diagnostika.
+void ApplyLoginChoice();
+
+// The separate details page opened by "Tafsilotlar" next to the checkbox:
+// exactly what is sent, what is not, why, and how to turn it off.
+void PolicyBox(not_null<Ui::GenericBox*> box);
 
 } // namespace Paradoks::Report

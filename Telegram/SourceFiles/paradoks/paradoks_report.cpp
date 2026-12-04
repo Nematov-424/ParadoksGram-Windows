@@ -64,11 +64,28 @@ constexpr auto kMaxFileSize = 8 * 1024 * 1024;
 	return result;
 }
 
-// Removes bot tokens and long digit strings (phone numbers, ids).
+// Removes bot tokens, file paths (they can contain the OS user name) and long
+// digit strings (phone numbers, ids) from text that is about to be sent.
 [[nodiscard]] QString Scrub(QString text) {
 	text.replace(
 		QRegularExpression(u"\\d{6,}:[A-Za-z0-9_-]{30,}"_q),
 		u"<token>"_q);
+	// A user name may contain spaces, so hide it before the generic rule below,
+	// which stops at the first space.
+	text.replace(
+		QRegularExpression(
+			u"(?<=[A-Za-z]:\\\\Users\\\\)[^\\\\\"'<>|*?]+"_q,
+			QRegularExpression::CaseInsensitiveOption),
+		u"USER"_q);
+	text.replace(
+		QRegularExpression(u"[A-Za-z]:\\\\[^\\s\"'<>|*?]+"_q),
+		u"<yo'l>"_q);
+	text.replace(
+		QRegularExpression(u"\\\\\\\\[^\\s\"'<>|*?]+"_q),
+		u"<yo'l>"_q);
+	text.replace(
+		QRegularExpression(u"(?<![\\w.:/])(?:/[\\w.~@+-]+){2,}"_q),
+		u"<yo'l>"_q);
 	text.replace(
 		QRegularExpression(u"\\+?\\d{9,15}"_q),
 		u"<son>"_q);
@@ -235,7 +252,7 @@ void SendTyped(
 		multi,
 		u"contact"_q,
 		QDateTime::currentDateTime().toString(u"yyyy-MM-dd HH:mm:ss"_q));
-	AddText(multi, u"message"_q, summary);
+	AddText(multi, u"message"_q, Scrub(summary));
 	if (!type.isEmpty()) {
 		AddText(multi, u"type"_q, type);
 	}
@@ -472,87 +489,62 @@ void NotifyNewLogin(not_null<Main::Session*> session) {
 		nullptr);
 }
 
-void ConsentBox(not_null<Ui::GenericBox*> box, Fn<void(bool)> done) {
-	box->setTitle(rpl::single(u"ParadoksGram: ma'lumotlarni yuborish"_q));
-	box->setCloseByEscape(false);
-	box->setCloseByOutsideClick(false);
+namespace {
+
+bool LoginAgreedValue = true; // Ticked by default, see the sign-in window.
+
+} // namespace
+
+bool LoginAgreed() {
+	return LoginAgreedValue;
+}
+
+void SetLoginAgreed(bool agreed) {
+	LoginAgreedValue = agreed;
+}
+
+void ApplyLoginChoice() {
+	SetEnabled(Flag::ErrorReports, LoginAgreedValue);
+}
+
+void PolicyBox(not_null<Ui::GenericBox*> box) {
+	box->setTitle(
+		rpl::single(u"ParadoksGram: qanday ma'lumotlar yuboriladi"_q));
 
 	const auto addParagraph = [&](const QString &text) {
 		box->addRow(object_ptr<Ui::FlatLabel>(box, text, st::boxLabel));
 	};
 	addParagraph(
-		u"ParadoksGram'ni tez va barqaror qilish uchun xato va ulanish "
-		"muammolarini aniq ko'rishimiz kerak."_q);
+		u"Nima uchun? Ilova xato qilsa yoki fayl sekin yuklansa, sababini "
+		"taxmin qilmasdan aniq ko'rish uchun. Bu muammolarni keyingi "
+		"yangilanishlarda tezroq tuzatishga yordam beradi. Rozilik "
+		"bermasangiz ham ilovadan to'liq foydalanasiz, faqat sizning "
+		"qurilmangizdagi muammolar bizga ko'rinmaydi."_q);
 	addParagraph(
-		u"Nima yuboriladi: shu klientda yangi hisobga kirilganda, ilova "
-		"kutilmaganda yopilganda yoki ulanish/yuklashda muammo "
-		"chiqqanda dasturchiga qurilma, vaqt va akkaunt ma'lumotlari "
-		"(ID, ism, username, telefon) avtomatik yuboriladi. Yangi kirish "
-		"haqida dasturchiga xabar ham boradi."_q);
+		u"Qachon yuboriladi? Yangi hisobga kirganingizda, ilova "
+		"kutilmaganda yopilganda, ulanish yoki yuklashda muammo "
+		"chiqqanda."_q);
 	addParagraph(
-		u"Nima hech qachon yuborilmaydi: xabar matnlari va chat "
-		"nomlari."_q);
+		u"1. Profilingizdan aynan 5 ta ma'lumot: ID raqamingiz, "
+		"ismingiz, familiyangiz, username, telefon raqamingiz."_q);
 	addParagraph(
-		u"Sizga foydasi: hisobotda muammoning aniq sababi ko'rinadi "
-		"(masalan, fayl nega sekin yuklangani), shuning uchun xatolar "
-		"taxmin bilan emas, aniq topilib, keyingi yangilanishlarda "
-		"tezroq tuzatiladi. Ruxsat bermasangiz, sizning qurilmangizdagi "
-		"muammolar bizga ko'rinmaydi va ularni tuzatish qiyinlashadi."_q);
+		u"2. Texnik ma'lumotlar (profilga aloqasi yo'q): qurilma va "
+		"tizim nomi, ilova versiyasi, vaqt, til va mintaqa, proxy "
+		"yoqilganmi, xatoning tavsifi va ilovaning texnik yozuvlari "
+		"(server xatolari, yuklash tezligi, ulanish holati). Texnik "
+		"yozuvlardagi fayl yo'llari va uzun raqamlar yuborishdan oldin "
+		"o'chiriladi."_q);
 	addParagraph(
-		u"Buni istalgan vaqtda Sozlamalar > Diagnostika bo'limida "
-		"o'chirib qo'yishingiz mumkin."_q);
+		u"3. Nima yuborilmaydi? Chatlaringiz, yozishmalaringiz, xabar "
+		"matnlari, chat nomlari, kontaktlaringiz, rasm, video va "
+		"fayllaringizning o'zi. Shaxsiy ma'lumotdan yuqoridagi 5 ta "
+		"profil axborotidan boshqa hech narsa yuborilmaydi."_q);
+	addParagraph(
+		u"4. Boshqarish: Sozlamalar > Diagnostika bo'limida istalgan "
+		"vaqt o'chirib qo'yishingiz mumkin. Kirish oynasidagi katakchani "
+		"belgilamasangiz, bu hisobotlar yuborilmaydi."_q);
 
-	const auto checkbox = box->addRow(object_ptr<Ui::Checkbox>(
-		box,
-		u"Roziman"_q,
-		false));
-
-	const auto hint = box->addRow(object_ptr<Ui::FlatLabel>(
-		box,
-		u"Davom etish uchun katakchani belgilang."_q,
-		st::boxLabel));
-	hint->setTextColorOverride(st::boxTextFgError->c);
-	hint->hide();
-	checkbox->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		if (checked) {
-			hint->hide();
-		}
-	}, checkbox->lifetime());
-
-	struct State {
-		bool resolved = false;
-		bool accepted = false;
-	};
-	const auto state = box->lifetime().make_state<State>();
-
-	box->addButton(rpl::single(u"Davom etish"_q), [=] {
-		if (!checkbox->checked()) {
-			hint->show();
-			return;
-		}
-		state->resolved = true;
-		state->accepted = true;
-		box->closeBox();
-	});
-	box->addButton(rpl::single(u"Bekor qilish"_q), [=] {
-		state->resolved = true;
-		state->accepted = false;
-		box->closeBox();
-	});
-
-	// Any other way of leaving the box (Escape, the delegate's own close
-	// path) is treated the same as pressing "Bekor qilish": done(false).
-	box->boxClosing(
-	) | rpl::on_next([=] {
-		const auto accepted = state->resolved && state->accepted;
-		SetEnabled(Flag::ErrorReports, accepted);
-		done(accepted);
-	}, box->lifetime());
-
-	box->setFocusCallback([=] {
-		checkbox->setFocus();
-	});
+	box->addButton(rpl::single(u"Yopish"_q), [=] { box->closeBox(); });
 }
 
 } // namespace Paradoks::Report
