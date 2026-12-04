@@ -347,12 +347,24 @@ void RefreshLinuxIntegration(const QString &out, const QString &target) {
 		QFile::copy(icon, dest);
 	}
 
+	// An Exec= value is quoted below, and these characters cannot be
+	// escaped safely there (same rule as install.sh): keep the existing
+	// .desktop file in that case.
+	const auto unsafeExec = [&] {
+		const auto bad = u"\"\\$`%\n"_q;
+		for (const auto ch : target) {
+			if (bad.contains(ch)) {
+				return true;
+			}
+		}
+		return false;
+	}();
 	const auto desktopSource = out + u"/paradoksgram.desktop"_q;
 	auto desktopFile = QFile(desktopSource);
-	if (desktopFile.open(QIODevice::ReadOnly)) {
+	if (!unsafeExec && desktopFile.open(QIODevice::ReadOnly)) {
 		auto contents = QString::fromUtf8(desktopFile.readAll());
 		desktopFile.close();
-		contents.replace(u"@EXEC@"_q, target);
+		contents.replace(u"@EXEC@"_q, u"\""_q + target + u"\""_q);
 		const auto dest = appsDir + u"/paradoksgram.desktop"_q;
 		auto desktopOut = QFile(dest);
 		if (desktopOut.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -421,7 +433,18 @@ void ApplyLinux(const std::shared_ptr<Job> &job) {
 		return;
 	}
 
-	if (!QProcess::startDetached(target, {})) {
+	// The new copy must not start while this process still holds the
+	// single-instance socket: it would just hand focus to us and exit, and
+	// we are quitting, so the app would end up closed. A tiny shell waits
+	// for this pid to be gone (at most ~30 seconds), then starts the app.
+	if (!QProcess::startDetached(u"/bin/sh"_q, {
+		u"-c"_q,
+		u"i=0; while kill -0 \"$1\" 2>/dev/null && [ $i -lt 150 ]; "
+			"do sleep 0.2; i=$((i+1)); done; exec \"$2\""_q,
+		u"paradoks-update"_q,
+		QString::number(QCoreApplication::applicationPid()),
+		target,
+	})) {
 		// The file is already replaced either way; a manual relaunch will
 		// pick up the new version.
 	}
@@ -577,7 +600,19 @@ void ExtractLinux(const std::shared_ptr<Job> &job, const QString &out) {
 				job->fail(u"Arxivni ochuvchi (tar) ishga tushmadi."_q);
 			}
 		});
-	process->start(u"tar"_q, { u"-xf"_q, job->archive, u"-C"_q, out });
+	// The release archive keeps everything inside one top-level folder
+	// (ParadoksGram/Telegram, ParadoksGram/install.sh, ...), but the code
+	// below expects out/Telegram, so that folder level is stripped.
+	// Without this the update was downloaded and verified, then always
+	// failed with "Arxivni ochib bo'lmadi".
+	process->start(u"tar"_q, {
+		u"-xf"_q,
+		job->archive,
+		u"-C"_q,
+		out,
+		u"--strip-components=1"_q,
+		u"--no-same-owner"_q,
+	});
 }
 #endif // !Q_OS_WIN
 
@@ -679,8 +714,13 @@ void Finish(const std::shared_ptr<Job> &job) {
 		job->fail(u"Fayl to'liq yuklanmadi."_q);
 		return;
 	}
-	if (!source.sha256.isEmpty()
-		&& !FileHashMatches(job->archive, source.sha256)) {
+	// Fail closed: without a digest from the release API the archive
+	// cannot be verified, so it is never installed.
+	if (source.sha256.isEmpty()) {
+		job->fail(u"Nazorat summasi yo'q, fayl o'rnatilmadi."_q);
+		return;
+	}
+	if (!FileHashMatches(job->archive, source.sha256)) {
 		job->fail(u"Fayl nazorat summasi mos kelmadi."_q);
 		return;
 	}

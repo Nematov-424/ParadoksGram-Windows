@@ -312,6 +312,16 @@ void AddSection(
 }
 
 // Logo, name and version at the top, like a profile header.
+[[nodiscard]] QString PlatformName() {
+#ifdef Q_OS_WIN
+	return u"Windows"_q;
+#elif defined Q_OS_MAC
+	return u"macOS"_q;
+#else
+	return u"Linux"_q;
+#endif
+}
+
 void AddHero(not_null<Ui::VerticalLayout*> container) {
 	const auto hero = AddChrome(container)->add(
 		object_ptr<Ui::RpWidget>(container));
@@ -350,7 +360,9 @@ void AddHero(not_null<Ui::VerticalLayout*> container) {
 		p.drawText(
 			QRect(0, 18 + kLogoSize + 38, hero->width(), 20),
 			Qt::AlignHCenter | Qt::AlignVCenter,
-			u"Windows  \u2022  versiya %1"_q.arg(Update::CurrentVersion()));
+			u"%1  \u2022  versiya %2"_q.arg(
+				PlatformName(),
+				Update::CurrentVersion()));
 	}, hero->lifetime());
 }
 
