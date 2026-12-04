@@ -257,8 +257,8 @@ void UpdateShortcuts(int variant) {
 	}
 	image.save(dir + u"/paradoksgram.png"_q, "PNG");
 	QProcess::execute(
-		u"gtk-update-icon-cache"_q,
-		{ u"-q"_q, home + u"/.local/share/icons/hicolor"_q });
+		u"touch"_q,
+		{ home + u"/.local/share/icons/hicolor"_q });
 }
 
 #endif // Q_OS_WIN
